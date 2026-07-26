@@ -71,6 +71,8 @@ def main(argv: list[str] | None = None) -> int:
         "--uptime", action="store_true", help="print uptime summary and exit"
     )
     parser.add_argument("--log-file", help="append alert logs to this file")
+    parser.add_argument("--html", metavar="PATH", help="write an HTML report and exit")
+    parser.add_argument("--csv", metavar="PATH", help="write a CSV report and exit")
     args = parser.parse_args(argv)
 
     logging.basicConfig(
@@ -95,6 +97,17 @@ def main(argv: list[str] | None = None) -> int:
             pct = f"{s['uptime_pct']}%" if s["uptime_pct"] is not None else "-"
             lat = f"{s['avg_latency_ms']}ms" if s["avg_latency_ms"] is not None else "-"
             print(f"{s['host']:<16}{s['checks']:<10}{pct:<10}{lat}")
+        return 0
+
+    if args.html or args.csv:
+        from .report import write_csv, write_html
+        hist = History(args.db)
+        if args.html:
+            p = write_html(hist, hosts, args.html)
+            print(f"wrote {p}")
+        if args.csv:
+            p = write_csv(hist, hosts, args.csv)
+            print(f"wrote {p}")
         return 0
 
     results = asyncio.run(check_all(hosts, settings["timeout"]))

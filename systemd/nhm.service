@@ -1,0 +1,15 @@
+[Unit]
+Description=Network health monitor check
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/network-health-monitor
+# set NHM_WEBHOOK_URL here to enable alerts, or leave unset to only log
+Environment=NHM_WEBHOOK_URL=
+ExecStart=/opt/network-health-monitor/.venv/bin/python -m nhm.cli \
+    --inventory /opt/network-health-monitor/inventory.yaml \
+    --db /var/lib/nhm/nhm.db \
+    --log-file /var/log/nhm.log \
+    --no-color
