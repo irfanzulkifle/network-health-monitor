@@ -1,0 +1,84 @@
+"""CLI entry point: run checks from an inventory and print a status table."""
+from __future__ import annotations
+
+import argparse
+import asyncio
+import sys
+
+from .checks import CheckResult, check_all
+from .inventory import load_inventory
+
+GREEN = "\033[92m"
+RED = "\033[91m"
+YELLOW = "\033[93m"
+RESET = "\033[0m"
+
+
+def _color(text: str, code: str, use_color: bool) -> str:
+    return f"{code}{text}{RESET}" if use_color else text
+
+
+def format_table(results: list[CheckResult], latency_warn_ms: float, use_color: bool) -> str:
+    rows = []
+    header = f"{'HOST':<16}{'ADDRESS':<20}{'STATUS':<10}{'LATENCY':<12}{'PORTS'}"
+    rows.append(header)
+    rows.append("-" * len(header))
+
+    for r in sorted(results, key=lambda x: x.host):
+        if r.up:
+            status = _color("UP", GREEN, use_color)
+        else:
+            status = _color("DOWN", RED, use_color)
+
+        if r.icmp_latency_ms is None:
+            latency = "-"
+        elif r.icmp_latency_ms > latency_warn_ms:
+            latency = _color(f"{r.icmp_latency_ms}ms", YELLOW, use_color)
+        else:
+            latency = f"{r.icmp_latency_ms}ms"
+
+        port_bits = []
+        for p, ok in sorted(r.ports.items()):
+            mark = _color(str(p), GREEN, use_color) if ok else _color(f"{p}!", RED, use_color)
+            port_bits.append(mark)
+        ports = " ".join(port_bits) if port_bits else "-"
+
+        # pad status/latency accounting for invisible color codes
+        status_pad = status + " " * (10 - _visible_len(status))
+        latency_pad = latency + " " * (12 - _visible_len(latency))
+        rows.append(f"{r.host:<16}{r.address:<20}{status_pad}{latency_pad}{ports}")
+
+    return "\n".join(rows)
+
+
+def _visible_len(text: str) -> int:
+    """Length of visible text, ignoring ANSI color codes."""
+    import re
+    return len(re.sub(r"\033\[[0-9;]*m", "", text))
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Async network health monitor")
+    parser.add_argument("-i", "--inventory", default="inventory.yaml")
+    parser.add_argument("--no-color", action="store_true", help="disable colored output")
+    args = parser.parse_args(argv)
+
+    try:
+        hosts, settings = load_inventory(args.inventory)
+    except (FileNotFoundError, ValueError) as e:
+        print(f"inventory error: {e}", file=sys.stderr)
+        return 2
+
+    results = asyncio.run(check_all(hosts, settings["timeout"]))
+    use_color = sys.stdout.isatty() and not args.no_color
+    print(format_table(results, settings["latency_warn_ms"], use_color))
+
+    down = [r.host for r in results if not r.up]
+    if down:
+        print(f"\n{len(down)} host(s) down: {', '.join(down)}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

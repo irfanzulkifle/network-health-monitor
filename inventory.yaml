@@ -1,0 +1,28 @@
+# hosts to monitor. each host has a name, an address, and optional tcp ports.
+# icmp: true runs a ping reachability check. tcp ports run a connect check.
+hosts:
+  - name: cloudflare-dns
+    address: 1.1.1.1
+    icmp: true
+    ports: [53]
+
+  - name: google-dns
+    address: 8.8.8.8
+    icmp: true
+    ports: [53]
+
+  - name: github
+    address: github.com
+    icmp: true
+    ports: [443, 22]
+
+  - name: example-web
+    address: example.com
+    icmp: true
+    ports: [80, 443]
+
+settings:
+  # per-check timeout in seconds
+  timeout: 3
+  # latency in ms above this is flagged as degraded
+  latency_warn_ms: 200
