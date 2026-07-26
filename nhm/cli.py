@@ -6,6 +6,7 @@ import asyncio
 import sys
 
 from .checks import CheckResult, check_all
+from .history import History
 from .inventory import load_inventory
 
 GREEN = "\033[92m"
@@ -61,6 +62,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Async network health monitor")
     parser.add_argument("-i", "--inventory", default="inventory.yaml")
     parser.add_argument("--no-color", action="store_true", help="disable colored output")
+    parser.add_argument("--db", default="history/nhm.db", help="SQLite history file")
+    parser.add_argument("--no-record", action="store_true", help="do not write to history")
+    parser.add_argument(
+        "--uptime", action="store_true", help="print uptime summary and exit"
+    )
     args = parser.parse_args(argv)
 
     try:
@@ -69,7 +75,22 @@ def main(argv: list[str] | None = None) -> int:
         print(f"inventory error: {e}", file=sys.stderr)
         return 2
 
+    if args.uptime:
+        hist = History(args.db)
+        print(f"{'HOST':<16}{'CHECKS':<10}{'UPTIME':<10}{'AVG LATENCY'}")
+        print("-" * 46)
+        for h in sorted(hosts, key=lambda x: x["name"]):
+            s = hist.uptime(h["name"])
+            pct = f"{s['uptime_pct']}%" if s["uptime_pct"] is not None else "-"
+            lat = f"{s['avg_latency_ms']}ms" if s["avg_latency_ms"] is not None else "-"
+            print(f"{s['host']:<16}{s['checks']:<10}{pct:<10}{lat}")
+        return 0
+
     results = asyncio.run(check_all(hosts, settings["timeout"]))
+
+    if not args.no_record:
+        History(args.db).record(results)
+
     use_color = sys.stdout.isatty() and not args.no_color
     print(format_table(results, settings["latency_warn_ms"], use_color))
 
