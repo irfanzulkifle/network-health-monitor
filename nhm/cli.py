@@ -3,8 +3,11 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import logging
+import os
 import sys
 
+from .alerts import detect_transitions, dispatch
 from .checks import CheckResult, check_all
 from .history import History
 from .inventory import load_inventory
@@ -67,7 +70,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--uptime", action="store_true", help="print uptime summary and exit"
     )
+    parser.add_argument("--log-file", help="append alert logs to this file")
     args = parser.parse_args(argv)
+
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s %(levelname)s %(name)s %(message)s",
+        handlers=[logging.FileHandler(args.log_file)] if args.log_file
+        else [logging.StreamHandler(sys.stderr)],
+    )
 
     try:
         hosts, settings = load_inventory(args.inventory)
@@ -89,7 +100,12 @@ def main(argv: list[str] | None = None) -> int:
     results = asyncio.run(check_all(hosts, settings["timeout"]))
 
     if not args.no_record:
-        History(args.db).record(results)
+        hist = History(args.db)
+        # detect transitions against the PREVIOUS run before recording this one
+        transitions = detect_transitions(hist, results)
+        webhook_url = os.environ.get("NHM_WEBHOOK_URL")
+        dispatch(transitions, webhook_url)
+        hist.record(results)
 
     use_color = sys.stdout.isatty() and not args.no_color
     print(format_table(results, settings["latency_warn_ms"], use_color))
